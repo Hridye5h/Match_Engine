@@ -13,6 +13,7 @@ FetchContent_MakeAvailable(googletest)
 # engine grows (matching tests arrive with the matcher next).
 add_executable(unit_tests
   test_pricelevel.cpp
+  test_matching.cpp
 )
 target_link_libraries(unit_tests
   PRIVATE
