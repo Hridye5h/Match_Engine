@@ -4,6 +4,7 @@
 #include <vector>
 
 #include <matchengine/Matching.hpp>
+#include <matchengine/OrderPool.hpp>
 
 using namespace matchengine;
 
@@ -20,18 +21,9 @@ Order limit(OrderId id, Side side, Price price, Quantity qty, SeqNum seq = 0) {
     return o;
 }
 
-// Build a price level pre-loaded with resting orders (added in FIFO order).
-PriceLevel level_with(Price price, std::initializer_list<Order> orders) {
-    PriceLevel lvl(price);
-    for (const auto& o : orders) {
-        lvl.add(o);
-    }
-    return lvl;
-}
-
 } // namespace
 
-// --- crossing condition ----------------------------------------------------
+// --- crossing condition (no book state) ------------------------------------
 
 TEST(Crosses, BuyCrossesAsksAtOrBelowItsLimit) {
     EXPECT_TRUE (crosses(Side::Buy, 105, 100));   // ask 100 <= buy 105
@@ -47,7 +39,22 @@ TEST(Crosses, SellCrossesBidsAtOrAboveItsLimit) {
 
 // --- matching against a level ----------------------------------------------
 
-TEST(MatchAtLevel, IncomingSmallerThanResting_PartiallyFillsResting) {
+class MatchAtLevelTest : public ::testing::Test {
+protected:
+    OrderPool pool;
+
+    // Build a price level pre-loaded with resting orders (added in FIFO order).
+    // Nodes live in `pool`, which outlives each test method.
+    PriceLevel level_with(Price price, std::initializer_list<Order> orders) {
+        PriceLevel lvl(price, &pool);
+        for (const auto& o : orders) {
+            lvl.add(o);
+        }
+        return lvl;
+    }
+};
+
+TEST_F(MatchAtLevelTest, IncomingSmallerThanResting_PartiallyFillsResting) {
     PriceLevel lvl = level_with(100, { limit(1, Side::Sell, 100, 10) });
     Order incoming = limit(2, Side::Buy, 105, 4);
     std::vector<Trade> trades;
@@ -64,7 +71,7 @@ TEST(MatchAtLevel, IncomingSmallerThanResting_PartiallyFillsResting) {
     EXPECT_EQ(lvl.count(), 1u);
 }
 
-TEST(MatchAtLevel, ExactMatch_BothFilled_LevelEmpty) {
+TEST_F(MatchAtLevelTest, ExactMatch_BothFilled_LevelEmpty) {
     PriceLevel lvl = level_with(100, { limit(1, Side::Sell, 100, 5) });
     Order incoming = limit(2, Side::Buy, 100, 5);
     std::vector<Trade> trades;
@@ -77,7 +84,7 @@ TEST(MatchAtLevel, ExactMatch_BothFilled_LevelEmpty) {
     EXPECT_TRUE(lvl.empty());
 }
 
-TEST(MatchAtLevel, IncomingSweepsMultipleResting_InFifoOrder) {
+TEST_F(MatchAtLevelTest, IncomingSweepsMultipleResting_InFifoOrder) {
     PriceLevel lvl = level_with(100, {
         limit(1, Side::Sell, 100, 3),             // oldest
         limit(2, Side::Sell, 100, 4),
@@ -101,7 +108,7 @@ TEST(MatchAtLevel, IncomingSweepsMultipleResting_InFifoOrder) {
     EXPECT_EQ(lvl.front().quantity, 3);           // 5 - 2 left
 }
 
-TEST(MatchAtLevel, IncomingLargerThanWholeLevel_LeavesLeftover) {
+TEST_F(MatchAtLevelTest, IncomingLargerThanWholeLevel_LeavesLeftover) {
     PriceLevel lvl = level_with(100, {
         limit(1, Side::Sell, 100, 3),
         limit(2, Side::Sell, 100, 4),
@@ -112,12 +119,12 @@ TEST(MatchAtLevel, IncomingLargerThanWholeLevel_LeavesLeftover) {
     match_at_level(incoming, lvl, trades);
 
     ASSERT_EQ(trades.size(), 2u);
-    EXPECT_EQ(incoming.quantity, 3);              // 10 - 7; rests on the book in Phase 2
+    EXPECT_EQ(incoming.quantity, 3);              // 10 - 7; rests on the book in the OrderBook layer
     EXPECT_FALSE(incoming.is_filled());
     EXPECT_TRUE(lvl.empty());
 }
 
-TEST(MatchAtLevel, NoCross_ProducesNoTrades_NoChange) {
+TEST_F(MatchAtLevelTest, NoCross_ProducesNoTrades_NoChange) {
     PriceLevel lvl = level_with(100, { limit(1, Side::Sell, 100, 5) });
     Order incoming = limit(2, Side::Buy, 99, 5);  // buy 99 < ask 100 -> no cross
     std::vector<Trade> trades;
@@ -129,7 +136,7 @@ TEST(MatchAtLevel, NoCross_ProducesNoTrades_NoChange) {
     EXPECT_EQ(lvl.total_quantity(), 5);           // untouched
 }
 
-TEST(MatchAtLevel, IncomingSellHitsRestingBids_SymmetricDirection) {
+TEST_F(MatchAtLevelTest, IncomingSellHitsRestingBids_SymmetricDirection) {
     PriceLevel bids = level_with(100, { limit(1, Side::Buy, 100, 6) });
     Order incoming = limit(2, Side::Sell, 95, 4); // sell 95 <= bid 100 -> crosses
     std::vector<Trade> trades;

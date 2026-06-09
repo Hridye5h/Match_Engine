@@ -20,8 +20,8 @@ deterministic**.
 - ✅ **LIMIT / MARKET / IOC / FOK / MODIFY** order operations; BBO, depth, snapshot.
 - ✅ **Integer-tick prices** (never floating point); single-threaded & deterministic.
 - ✅ **Benchmark harness** — throughput + latency percentiles (p50 / p99 / p999).
-- 🔜 **Arena / object-pool allocator** — zero per-order heap allocation on the hot
-  path; cache-friendly layout (Phase 3).
+- ✅ **Arena / object-pool allocator** — zero per-order heap allocation on the hot
+  path (an intrusive list of pooled nodes).
 
 ## Build
 
@@ -48,7 +48,8 @@ MinGW-w64 UCRT, Windows; reproducible via a fixed PRNG seed).
 
 | Build | Throughput | p50 | p99 | p999 |
 |-------|-----------:|----:|----:|-----:|
-| Baseline (`std::map` + `std::list`) | **4.53 M orders/s** | 200 ns | 800 ns | 2 µs |
+| Baseline (`std::map` + `std::list`)   | 4.53 M orders/s     | 200 ns | 800 ns | 2.0 µs |
+| + arena pool & **intrusive list**     | **5.57 M orders/s** | 100 ns | 700 ns | 1.9 µs |
 
 Methodology, kept honest: the order stream is generated up front (excluded from
 timing); throughput is the whole batch under one clock pair; latency is
@@ -72,5 +73,5 @@ Arena-allocator and ticked-array numbers will be added as those optimizations la
 - [x] **Phase 0** — toolchain, CMake + GoogleTest, CI skeleton.
 - [x] **Phase 1** — core data model + single-level matching, partial fills.
 - [x] **Phase 2** — two-sided book, O(1) cancel, market/modify/IOC/FOK, BBO/depth/snapshot.
-- [ ] **Phase 3** — *(in progress)* benchmark harness ✅ baseline `4.53 M orders/s`; arena allocator + ticked array next.
+- [ ] **Phase 3** — *(in progress)* benchmark ✅; arena + intrusive list ✅ (`5.57 M orders/s`); trade-buffer reuse + ticked array next.
 - [ ] **Phase 4** — lock-free SPSC feed thread, binary/FIX-lite parser, tiny backtester.

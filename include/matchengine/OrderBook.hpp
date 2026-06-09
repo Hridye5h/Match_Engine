@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Matching.hpp"
+#include "OrderPool.hpp"
 #include "PriceLevel.hpp"
 #include "Types.hpp"
 
@@ -34,11 +35,18 @@ struct BookSnapshot {
 //   - asks: ASCENDING  (std::less)    so begin() == lowest  ask == best ask
 // Reading the best price is O(1); inserting/finding/erasing a level is O(log L).
 //
-// An order_id -> location index lets us cancel a resting order without searching
-// the book. Only RESTING orders are indexed; a fully-matched incoming order
-// never rests, so it is never indexed.
+// Resting orders live in `pool_` (an object pool); the levels just link the
+// pooled nodes, so the hot path does no per-order heap allocation. An
+// order_id -> location index gives O(1) cancel. Only RESTING orders are indexed.
 class OrderBook {
 public:
+    OrderBook() = default;
+
+    // Non-copyable / non-movable: price levels hold a pointer into pool_, so the
+    // book must keep a stable address. (We never copy or move one in practice.)
+    OrderBook(const OrderBook&)            = delete;
+    OrderBook& operator=(const OrderBook&) = delete;
+
     // Submit a LIMIT order: match against the opposite side (best price first,
     // FIFO within a level), then rest any unfilled remainder. Matching happens
     // before resting, so the book is never left crossed. Returns the trades.
@@ -72,7 +80,7 @@ public:
             return false;
         }
         const Location loc = idx->second;
-        loc.level->remove(loc.it);                           // O(1) unlink from the FIFO list
+        loc.level->remove(loc.node);                         // O(1) unlink from the intrusive list
         if (loc.level->empty()) {                            // removed the last order here
             if (loc.side == Side::Buy) bids_.erase(loc.price);
             else                       asks_.erase(loc.price);
@@ -197,15 +205,14 @@ private:
     using Bids = std::map<Price, PriceLevel, std::greater<Price>>;  // best = highest
     using Asks = std::map<Price, PriceLevel, std::less<Price>>;     // best = lowest
 
-    // Where a resting order lives, for O(1) cancel. Both handles are stable:
-    // std::map never relocates an element while it stays in the map (so level
-    // stays valid), and a std::list iterator stays valid until its own element
-    // is erased (so it stays valid).
+    // Where a resting order lives, for O(1) cancel. `level` is stable (std::map
+    // never relocates an element while it stays in the map) and `node` is stable
+    // (it lives in the pool until released), so both handles stay valid.
     struct Location {
-        Side                 side;
-        Price                price;
-        PriceLevel*          level;
-        PriceLevel::iterator it;
+        Side        side;
+        Price       price;
+        PriceLevel* level;
+        OrderNode*  node;     // O(1) cancel handle into the level's intrusive list
     };
 
     // Walk the opposite side best-price-first, matching at each crossing level
@@ -227,13 +234,13 @@ private:
     }
 
     // Rest an order on `side_map` (creating its level if needed) and record its
-    // location in the index for O(1) cancel.
+    // node in the index for O(1) cancel.
     template <typename BookSide>
     void rest_and_index(const Order& order, BookSide& side_map) {
-        auto level_it     = side_map.try_emplace(order.price, order.price).first;
+        auto level_it     = side_map.try_emplace(order.price, order.price, &pool_).first;
         PriceLevel& level = level_it->second;
-        auto order_it     = level.add(order);
-        index_[order.id]  = Location{order.side, order.price, &level, order_it};
+        OrderNode* node   = level.add(order);
+        index_[order.id]  = Location{order.side, order.price, &level, node};
     }
 
     // Collect up to `k` levels from a side map (which is already in best-first
@@ -267,6 +274,7 @@ private:
         return false;
     }
 
+    OrderPool pool_;                                // backs every resting order; zero per-order malloc
     Bids bids_;
     Asks asks_;
     std::unordered_map<OrderId, Location> index_;   // order_id -> where it rests
