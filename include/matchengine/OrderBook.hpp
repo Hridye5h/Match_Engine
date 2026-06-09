@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <limits>
 #include <map>
 #include <optional>
 #include <unordered_map>
@@ -65,6 +66,55 @@ public:
         }
         index_.erase(idx);
         return true;
+    }
+
+    // Submit a MARKET order: cross at ANY price, sweeping the opposite side
+    // best-first until filled or the book is empty. A market order NEVER rests —
+    // any unfilled remainder is discarded. Returns the trades.
+    //
+    // A market order is just an infinitely-aggressive limit order, so we reuse
+    // the same matching walk with a sentinel price and skip the resting step.
+    std::vector<Trade> submit_market(OrderId id, Side side, Quantity qty) {
+        std::vector<Trade> trades;
+        auto on_resting_filled = [this](OrderId oid) { index_.erase(oid); };
+
+        Order incoming;
+        incoming.id       = id;
+        incoming.side     = side;
+        incoming.type     = OrderType::Market;
+        incoming.quantity = qty;
+        incoming.price    = (side == Side::Buy) ? std::numeric_limits<Price>::max()
+                                                : std::numeric_limits<Price>::min();
+        if (side == Side::Buy) {
+            match(incoming, asks_, trades, on_resting_filled);
+        } else {
+            match(incoming, bids_, trades, on_resting_filled);
+        }
+        return trades;   // leftover (if any) is intentionally dropped — markets don't rest
+    }
+
+    // Modify (cancel-replace) a resting order: cancel it, then re-submit a fresh
+    // limit at the new price/quantity. Returns the trades from the replacement,
+    // or std::nullopt if `id` is not currently a resting order.
+    //
+    // Priority: the replacement re-enters at the BACK of its (possibly new) price
+    // level, so a modify FORFEITS time priority. That is deliberate exchange
+    // behavior — otherwise you could amend your way to the front of the queue.
+    std::optional<std::vector<Trade>> modify(OrderId id, Price new_price, Quantity new_qty) {
+        auto idx = index_.find(id);
+        if (idx == index_.end()) {
+            return std::nullopt;
+        }
+        const Side side = idx->second.side;   // a modify keeps the side; only price/qty change
+        cancel(id);
+
+        Order replacement;
+        replacement.id       = id;
+        replacement.side     = side;
+        replacement.type     = OrderType::Limit;
+        replacement.price    = new_price;
+        replacement.quantity = new_qty;
+        return submit_limit(replacement);
     }
 
     // --- Queries ------------------------------------------------------------

@@ -16,6 +16,8 @@ add_executable(unit_tests
   test_matching.cpp
   test_orderbook.cpp
   test_cancel.cpp
+  test_market.cpp
+  test_modify.cpp
 )
 target_link_libraries(unit_tests
   PRIVATE
