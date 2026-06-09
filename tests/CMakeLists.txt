@@ -18,6 +18,8 @@ add_executable(unit_tests
   test_cancel.cpp
   test_market.cpp
   test_modify.cpp
+  test_depth.cpp
+  test_ioc_fok.cpp
 )
 target_link_libraries(unit_tests
   PRIVATE

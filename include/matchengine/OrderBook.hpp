@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <limits>
@@ -13,6 +14,18 @@
 #include "Types.hpp"
 
 namespace matchengine {
+
+// One aggregated price level in a depth / snapshot view.
+struct DepthLevel {
+    Price    price;
+    Quantity quantity;   // total resting quantity at this price
+};
+
+// A point-in-time view of both sides, best level first.
+struct BookSnapshot {
+    std::vector<DepthLevel> bids;   // highest price first
+    std::vector<DepthLevel> asks;   // lowest  price first
+};
 
 // A two-sided limit order book with price-time priority and O(1) cancel.
 //
@@ -117,6 +130,31 @@ public:
         return submit_limit(replacement);
     }
 
+    // Immediate-Or-Cancel: match what is available right now, then CANCEL (never
+    // rest) any remainder. It is a limit order that refuses to sit on the book.
+    std::vector<Trade> submit_ioc(Order incoming) {
+        std::vector<Trade> trades;
+        auto on_resting_filled = [this](OrderId id) { index_.erase(id); };
+        if (incoming.side == Side::Buy) {
+            match(incoming, asks_, trades, on_resting_filled);
+        } else {
+            match(incoming, bids_, trades, on_resting_filled);
+        }
+        return trades;   // remainder is cancelled, not rested
+    }
+
+    // Fill-Or-Kill: execute ONLY if the order can be filled in full immediately;
+    // otherwise do nothing at all. Returns the trades on success, or an empty
+    // vector if the order was killed. The dry-run check never mutates the book —
+    // which is sound precisely because the matching core is single-threaded, so
+    // nothing can change between the check and the execution.
+    std::vector<Trade> submit_fok(Order incoming) {
+        if (!can_fully_fill(incoming)) {
+            return {};                     // killed: no trades, book untouched
+        }
+        return submit_ioc(incoming);       // guaranteed full fill => no remainder
+    }
+
     // --- Queries ------------------------------------------------------------
 
     std::optional<Price> best_bid() const {
@@ -140,6 +178,19 @@ public:
         }
         auto it = asks_.find(price);
         return it == asks_.end() ? nullptr : &it->second;
+    }
+
+    // Top `max_levels` price levels on a side, best first, aggregated by price.
+    // O(k) — each level's quantity is already cached in the PriceLevel.
+    std::vector<DepthLevel> depth(Side side, std::size_t max_levels) const {
+        return side == Side::Buy ? top_levels(bids_, max_levels)
+                                 : top_levels(asks_, max_levels);
+    }
+
+    // A full both-sides snapshot (every level), best price first on each side.
+    BookSnapshot snapshot() const {
+        constexpr std::size_t all = std::numeric_limits<std::size_t>::max();
+        return BookSnapshot{top_levels(bids_, all), top_levels(asks_, all)};
     }
 
 private:
@@ -183,6 +234,37 @@ private:
         PriceLevel& level = level_it->second;
         auto order_it     = level.add(order);
         index_[order.id]  = Location{order.side, order.price, &level, order_it};
+    }
+
+    // Collect up to `k` levels from a side map (which is already in best-first
+    // order thanks to its comparator).
+    template <typename BookSide>
+    static std::vector<DepthLevel> top_levels(const BookSide& side, std::size_t k) {
+        std::vector<DepthLevel> out;
+        out.reserve(std::min(k, side.size()));
+        for (const auto& [price, level] : side) {
+            if (out.size() >= k) break;
+            out.push_back(DepthLevel{price, level.total_quantity()});
+        }
+        return out;
+    }
+
+    // Dry run for FOK: can `incoming` be filled COMPLETELY against what currently
+    // crosses? Walks crossing levels best-first, summing cached quantities. It
+    // mutates nothing.
+    bool can_fully_fill(const Order& incoming) const {
+        return incoming.side == Side::Buy
+            ? side_can_fill(asks_, incoming.side, incoming.price, incoming.quantity)
+            : side_can_fill(bids_, incoming.side, incoming.price, incoming.quantity);
+    }
+    template <typename BookSide>
+    static bool side_can_fill(const BookSide& opposite, Side side, Price price, Quantity needed) {
+        for (const auto& [level_price, level] : opposite) {
+            if (!crosses(side, price, level_price)) break;   // stop at first non-crossing level
+            needed -= level.total_quantity();
+            if (needed <= 0) return true;
+        }
+        return false;
     }
 
     Bids bids_;
