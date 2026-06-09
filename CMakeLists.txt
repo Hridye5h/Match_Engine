@@ -37,10 +37,13 @@ elseif(MSVC)
 endif()
 
 # --- The engine --------------------------------------------------------------
-# Header-only for now (Phase 0). As soon as we add translation units in
-# src/ (Phase 1+), this becomes:  add_library(matchengine STATIC src/...).
-add_library(matchengine INTERFACE)
-target_include_directories(matchengine INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+# Mostly header-only (the hot path inlines into callers), with the order-protocol
+# parser as a compiled translation unit — so the engine is a STATIC library.
+add_library(matchengine STATIC
+  src/OrderProtocol.cpp
+)
+target_include_directories(matchengine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(matchengine PRIVATE me_project_options)
 
 # --- Threads (for the SPSC feed pipeline and its test) -----------------------
 find_package(Threads REQUIRED)

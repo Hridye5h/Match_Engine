@@ -85,4 +85,4 @@ the matching core stays single-threaded and deterministic.
 - [x] **Phase 1** — core data model + single-level matching, partial fills.
 - [x] **Phase 2** — two-sided book, O(1) cancel, market/modify/IOC/FOK, BBO/depth/snapshot.
 - [x] **Phase 3** — benchmark harness; arena + intrusive list; trade-buffer reuse; **ticked-array book** → **12.99 M orders/s** (2.9× baseline), p99 ≈ 400 ns.
-- [ ] **Phase 4** — *(in progress)* lock-free SPSC feed thread ✅; binary/FIX-lite parser + tiny backtester next.
+- [ ] **Phase 4** — *(in progress)* SPSC feed thread ✅; order-protocol parser + file-replay feed handler ✅; tiny backtester next.

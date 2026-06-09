@@ -22,6 +22,7 @@ add_executable(unit_tests
   test_ioc_fok.cpp
   test_trade_buffer.cpp
   test_spsc_ring.cpp
+  test_protocol.cpp
 )
 target_link_libraries(unit_tests
   PRIVATE
