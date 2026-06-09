@@ -2,7 +2,7 @@
 
 A price-time-priority **limit-order-book matching engine** in modern C++ (C++20).
 
-> 🚧 **Status:** Phases 0–2 complete — a fully tested engine (52 GoogleTests); Phase 3 (performance) in progress. See the roadmap below.
+> 🚧 **Status:** Phases 0–3 complete — a fully tested engine (56 tests) running at **~13 M orders/s, p99 ≈ 400 ns**, single-threaded. See the roadmap below.
 
 ## What it does (target)
 
@@ -50,14 +50,15 @@ MinGW-w64 UCRT, Windows; reproducible via a fixed PRNG seed).
 |-------|-----------:|----:|----:|-----:|
 | Baseline (`std::map` + `std::list`)   | 4.53 M orders/s     | 200 ns | 800 ns | 2.0 µs |
 | + arena pool & **intrusive list**     | 5.57 M orders/s     | 100 ns | 700 ns | 1.9 µs |
-| + **trade-buffer reuse** (out-param)  | **9.53 M orders/s** | 100 ns | 400 ns | 0.9 µs |
+| + **trade-buffer reuse** (out-param)  | 9.53 M orders/s      | 100 ns | 400 ns | 0.9 µs |
+| + **ticked-array book** (O(1) levels) | **12.99 M orders/s** | 100 ns | 400 ns | 1.0 µs |
 
 Methodology, kept honest: the order stream is generated up front (excluded from
 timing); throughput is the whole batch under one clock pair; latency is
 per-submit via `steady_clock`. Sub-µs values sit at `steady_clock`'s ~100 ns
-resolution floor, and the worst-case `max` (~16 ms) is a Windows scheduler
-quantum (OS jitter) — which is why we report **percentiles, not max**.
-Arena-allocator and ticked-array numbers will be added as those optimizations land.
+resolution floor, and the worst-case `max` (~5–16 ms) is a Windows scheduler
+quantum (OS jitter) — which is why we report **percentiles, not max**. Each row
+above is an independent, reproducible before/after measured the same way.
 
 ## Layout
 
@@ -74,5 +75,5 @@ Arena-allocator and ticked-array numbers will be added as those optimizations la
 - [x] **Phase 0** — toolchain, CMake + GoogleTest, CI skeleton.
 - [x] **Phase 1** — core data model + single-level matching, partial fills.
 - [x] **Phase 2** — two-sided book, O(1) cancel, market/modify/IOC/FOK, BBO/depth/snapshot.
-- [ ] **Phase 3** — *(in progress)* benchmark ✅; arena + intrusive list ✅; trade-buffer reuse ✅ (`9.53 M orders/s`, 2.1× baseline); ticked array next.
+- [x] **Phase 3** — benchmark harness; arena + intrusive list; trade-buffer reuse; **ticked-array book** → **12.99 M orders/s** (2.9× baseline), p99 ≈ 400 ns.
 - [ ] **Phase 4** — lock-free SPSC feed thread, binary/FIX-lite parser, tiny backtester.

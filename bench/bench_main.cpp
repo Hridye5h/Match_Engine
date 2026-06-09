@@ -66,7 +66,7 @@ int main() {
 
     // --- Throughput: one clock pair around the whole batch -----------------
     {
-        OrderBook book;
+        OrderBook book(9900, 10100);   // tight tick band — the ticked array's premise
         const auto t0 = Clock::now();
         for (const Order& o : orders) {
             buf.clear();
@@ -83,7 +83,7 @@ int main() {
 
     // --- Latency: per-submit timing, exact percentiles from a sorted vector -
     {
-        OrderBook book;
+        OrderBook book(9900, 10100);   // tight tick band — the ticked array's premise
         std::vector<std::uint64_t> lat;
         lat.reserve(N);
         for (const Order& o : orders) {
