@@ -1,54 +1,28 @@
-// Benchmark harness for the matching engine.
+// Single-thread benchmark for the matching engine.
 //
 // Honest-measurement methodology:
 //   * The order stream is generated UP FRONT and excluded from timing.
-//   * Throughput times the whole batch with ONE clock pair, so the per-call
-//     clock cost is amortized to ~0.
-//   * Latency is measured per-submit with steady_clock. On Windows steady_clock
-//     resolves via QueryPerformanceCounter and the clock read itself costs
-//     ~tens of ns, so the reported latencies INCLUDE that overhead. For
-//     sub-clock-overhead latency you would switch to rdtsc — a later refinement.
+//   * Throughput times the whole batch with ONE clock pair (per-call clock cost
+//     amortized to ~0).
+//   * Latency is per-submit with steady_clock. On Windows steady_clock resolves
+//     via QueryPerformanceCounter (~100 ns), so sub-µs latencies sit at the
+//     resolution floor; rdtsc would be the finer-grained refinement.
 //   * A trade checksum is printed so the optimizer cannot elide the work.
-//
-// Workload: N limit orders; random side; prices uniform across a bounded tick
-// band; quantities 1..100; fixed PRNG seed so before/after runs are comparable.
-// (uniform_int_distribution output is stdlib-specific, but identical across runs
-// with the same compiler — which is all a before/after comparison needs.)
 
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
-#include <random>
 #include <vector>
 
 #include <matchengine/OrderBook.hpp>
+
+#include "workload.hpp"
 
 using namespace matchengine;
 using Clock = std::chrono::steady_clock;
 
 namespace {
-
-std::vector<Order> make_orders(std::size_t n) {
-    std::mt19937_64 rng(42);                                  // fixed seed
-    std::uniform_int_distribution<int>      side_d(0, 1);
-    std::uniform_int_distribution<Price>    price_d(9900, 10100);   // 201-tick band
-    std::uniform_int_distribution<Quantity> qty_d(1, 100);
-
-    std::vector<Order> orders;
-    orders.reserve(n);
-    for (std::size_t i = 0; i < n; ++i) {
-        Order o;
-        o.id       = static_cast<OrderId>(i + 1);
-        o.side     = side_d(rng) ? Side::Buy : Side::Sell;
-        o.type     = OrderType::Limit;
-        o.price    = price_d(rng);
-        o.quantity = qty_d(rng);
-        o.sequence = i + 1;
-        orders.push_back(o);
-    }
-    return orders;
-}
 
 std::uint64_t pct(const std::vector<std::uint64_t>& sorted, double p) {
     return sorted[static_cast<std::size_t>(p * static_cast<double>(sorted.size() - 1))];
@@ -58,7 +32,7 @@ std::uint64_t pct(const std::vector<std::uint64_t>& sorted, double p) {
 
 int main() {
     constexpr std::size_t N = 1'000'000;
-    const std::vector<Order> orders = make_orders(N);
+    const std::vector<Order> orders = bench::make_orders(N, 9900, 10100);
 
     std::uint64_t total_trades = 0;
     std::vector<Trade> buf;                 // reused across submits: no per-call allocation
@@ -66,7 +40,7 @@ int main() {
 
     // --- Throughput: one clock pair around the whole batch -----------------
     {
-        OrderBook book(9900, 10100);   // tight tick band — the ticked array's premise
+        OrderBook book(9900, 10100);        // tight tick band — the ticked array's premise
         const auto t0 = Clock::now();
         for (const Order& o : orders) {
             buf.clear();
@@ -83,7 +57,7 @@ int main() {
 
     // --- Latency: per-submit timing, exact percentiles from a sorted vector -
     {
-        OrderBook book(9900, 10100);   // tight tick band — the ticked array's premise
+        OrderBook book(9900, 10100);
         std::vector<std::uint64_t> lat;
         lat.reserve(N);
         for (const Order& o : orders) {

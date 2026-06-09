@@ -21,12 +21,14 @@ add_executable(unit_tests
   test_depth.cpp
   test_ioc_fok.cpp
   test_trade_buffer.cpp
+  test_spsc_ring.cpp
 )
 target_link_libraries(unit_tests
   PRIVATE
     matchengine          # the engine under test (its public headers)
     me_project_options   # our shared warning flags
     GTest::gtest_main    # GoogleTest + a default main()
+    Threads::Threads     # for the multi-threaded SPSC ring test
 )
 
 # Register each TEST() with CTest so `ctest` runs and reports them individually.

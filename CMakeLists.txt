@@ -42,6 +42,9 @@ endif()
 add_library(matchengine INTERFACE)
 target_include_directories(matchengine INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
+# --- Threads (for the SPSC feed pipeline and its test) -----------------------
+find_package(Threads REQUIRED)
+
 # --- Tests -------------------------------------------------------------------
 enable_testing()
 add_subdirectory(tests)

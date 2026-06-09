@@ -22,6 +22,8 @@ deterministic**.
 - ✅ **Benchmark harness** — throughput + latency percentiles (p50 / p99 / p999).
 - ✅ **Arena / object-pool allocator** — zero per-order heap allocation on the hot
   path (an intrusive list of pooled nodes).
+- ✅ **Lock-free SPSC ring** decoupling a feed thread from the single-threaded
+  matching thread.
 
 ## Build
 
@@ -60,6 +62,13 @@ resolution floor, and the worst-case `max` (~5–16 ms) is a Windows scheduler
 quantum (OS jitter) — which is why we report **percentiles, not max**. Each row
 above is an independent, reproducible before/after measured the same way.
 
+**Feed → match pipeline:** a lock-free SPSC ring (`include/matchengine/SpscRing.hpp`)
+decouples a feed (producer) thread from the matching (consumer) thread. With orders
+pre-generated the ring is pure overhead, so the pipeline (~6.9 M/s) runs *slower*
+than the single-thread path — by design. The payoff is realism and decoupling: a
+real feed thread parses network/file data and overlaps that with matching, while
+the matching core stays single-threaded and deterministic.
+
 ## Layout
 
 | Path                   | Contents                                        |
@@ -76,4 +85,4 @@ above is an independent, reproducible before/after measured the same way.
 - [x] **Phase 1** — core data model + single-level matching, partial fills.
 - [x] **Phase 2** — two-sided book, O(1) cancel, market/modify/IOC/FOK, BBO/depth/snapshot.
 - [x] **Phase 3** — benchmark harness; arena + intrusive list; trade-buffer reuse; **ticked-array book** → **12.99 M orders/s** (2.9× baseline), p99 ≈ 400 ns.
-- [ ] **Phase 4** — lock-free SPSC feed thread, binary/FIX-lite parser, tiny backtester.
+- [ ] **Phase 4** — *(in progress)* lock-free SPSC feed thread ✅; binary/FIX-lite parser + tiny backtester next.
