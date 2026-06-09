@@ -12,7 +12,7 @@ namespace matchengine {
 //   - incoming BUY  crosses a resting ASK  when ask <= buy_limit
 //   - incoming SELL crosses a resting BID  when bid >= sell_limit
 // (Limit orders only for now; Market orders — which cross any price — arrive in
-// Phase 2.)
+// a later Phase 2 increment.)
 inline bool crosses(Side incoming_side, Price incoming_price, Price resting_price) noexcept {
     return incoming_side == Side::Buy ? (resting_price <= incoming_price)
                                       : (resting_price >= incoming_price);
@@ -20,19 +20,17 @@ inline bool crosses(Side incoming_side, Price incoming_price, Price resting_pric
 
 // Match an incoming order against ONE price level holding resting orders on the
 // OPPOSITE side, consuming from the front (oldest first == time priority).
-// Appends one Trade per fill to `trades`, and mutates both `incoming.quantity`
-// and the level as orders fill.
+// Appends one Trade per fill and mutates both `incoming.quantity` and the level.
 //
-// Returns when the incoming order is exhausted or the level is emptied. If the
-// price does not cross, it is a no-op. Any unfilled remainder of `incoming` is
-// left in `incoming.quantity` — resting that remainder on the book is the
-// engine's job in Phase 2 (there is no book to rest it in yet).
-//
-// Trades execute at the RESTING order's price (level.price()) — see the
-// execution-price rule. Trade.sequence is left 0 here; the engine stamps a
-// global sequence number when it owns the event stream (Phase 2).
+// `on_resting_filled(OrderId)` is invoked at the moment a resting order is FULLY
+// filled and removed. The OrderBook uses this hook to keep its order_id ->
+// location index in sync as matching eats resting orders. A PARTIAL fill leaves
+// the order in place (same list node, same iterator), so no hook fires. Because
+// the callable is a template parameter rather than a std::function, the no-op
+// case (see the 3-argument overload) compiles away to nothing.
+template <typename OnRestingFilled>
 inline void match_at_level(Order& incoming, PriceLevel& level,
-                           std::vector<Trade>& trades) {
+                           std::vector<Trade>& trades, OnRestingFilled on_resting_filled) {
     if (level.empty() || !crosses(incoming.side, incoming.price, level.price())) {
         return;
     }
@@ -55,11 +53,18 @@ inline void match_at_level(Order& incoming, PriceLevel& level,
 
         incoming.quantity -= fill;
         if (fill == resting.quantity) {
+            on_resting_filled(resting.id);              // notify BEFORE pop (id still valid)
             level.pop_front();                          // resting fully filled
         } else {
             level.reduce_front(fill);                   // resting partially filled, stays
         }
     }
+}
+
+// Convenience overload with no hook — used by tests and any matching that does
+// not maintain an external index.
+inline void match_at_level(Order& incoming, PriceLevel& level, std::vector<Trade>& trades) {
+    match_at_level(incoming, level, trades, [](OrderId) noexcept {});
 }
 
 } // namespace matchengine
