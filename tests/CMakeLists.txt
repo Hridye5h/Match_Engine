@@ -23,6 +23,7 @@ add_executable(unit_tests
   test_trade_buffer.cpp
   test_spsc_ring.cpp
   test_protocol.cpp
+  test_backtest.cpp
 )
 target_link_libraries(unit_tests
   PRIVATE

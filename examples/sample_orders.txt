@@ -1,0 +1,24 @@
+# Sample order script for the match engine.
+# Replay it with matchengine::replay(std::ifstream, book, trades).
+#
+# Format (comma-separated; whitespace tolerated, '#' starts a comment):
+#   LIMIT,<id>,<B|S>,<price>,<qty>
+#   MARKET,<id>,<B|S>,<qty>
+#   CANCEL,<id>
+#   MODIFY,<id>,<price>,<qty>
+
+# Build a two-sided book
+LIMIT,1,S,102,8
+LIMIT,2,S,101,5
+LIMIT,3,B,99,5
+LIMIT,4,B,98,10
+
+# A marketable buy sweeps the best ask (101), then part of 102
+LIMIT,5,B,102,10
+
+# A market sell takes the best bid
+MARKET,6,S,3
+
+# Cancel a resting bid, then re-price another
+CANCEL,4
+MODIFY,3,100,5

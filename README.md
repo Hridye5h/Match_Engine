@@ -2,7 +2,7 @@
 
 A price-time-priority **limit-order-book matching engine** in modern C++ (C++20).
 
-> 🚧 **Status:** Phases 0–3 complete — a fully tested engine (56 tests) running at **~13 M orders/s, p99 ≈ 400 ns**, single-threaded. See the roadmap below.
+> 🚧 **Status:** Phases 0–4 complete — a fully tested engine (71 tests) at **~13 M orders/s, p99 ≈ 400 ns**, plus a lock-free feed pipeline, an order-protocol parser, and a tiny backtester. See the roadmap below.
 
 ## What it does (target)
 
@@ -24,6 +24,8 @@ deterministic**.
   path (an intrusive list of pooled nodes).
 - ✅ **Lock-free SPSC ring** decoupling a feed thread from the single-threaded
   matching thread.
+- ✅ **Order-protocol parser + replay feed handler**, plus a **tiny strategy
+  backtester** (P&L over a replayed book).
 
 ## Build
 
@@ -76,7 +78,8 @@ the matching core stays single-threaded and deterministic.
 | `include/matchengine/` | Public API headers                              |
 | `src/`                 | Engine implementation                           |
 | `tests/`               | GoogleTest unit tests                           |
-| `bench/`               | Throughput + latency benchmark harness          |
+| `bench/`               | Benchmark, feed-pipeline, and backtester demos  |
+| `examples/`            | Sample order script for replay                  |
 | `docs/`                | Architecture diagram, design-decisions notes    |
 
 ## Roadmap
@@ -85,4 +88,4 @@ the matching core stays single-threaded and deterministic.
 - [x] **Phase 1** — core data model + single-level matching, partial fills.
 - [x] **Phase 2** — two-sided book, O(1) cancel, market/modify/IOC/FOK, BBO/depth/snapshot.
 - [x] **Phase 3** — benchmark harness; arena + intrusive list; trade-buffer reuse; **ticked-array book** → **12.99 M orders/s** (2.9× baseline), p99 ≈ 400 ns.
-- [ ] **Phase 4** — *(in progress)* SPSC feed thread ✅; order-protocol parser + file-replay feed handler ✅; tiny backtester next.
+- [x] **Phase 4** — lock-free SPSC feed thread; order-protocol parser + file-replay feed handler; tiny strategy backtester. **All stretch goals done.**
