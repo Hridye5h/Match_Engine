@@ -9,10 +9,10 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(googletest)
 
-# One test executable for the whole suite. We add real matching-rule tests to
-# this list in Phase 1; test_smoke.cpp just proves the toolchain is wired up.
+# One test executable for the whole suite. Add new test_*.cpp files here as the
+# engine grows (matching tests arrive with the matcher next).
 add_executable(unit_tests
-  test_smoke.cpp
+  test_pricelevel.cpp
 )
 target_link_libraries(unit_tests
   PRIVATE
