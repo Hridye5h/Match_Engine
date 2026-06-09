@@ -47,28 +47,35 @@ public:
     OrderBook(const OrderBook&)            = delete;
     OrderBook& operator=(const OrderBook&) = delete;
 
-    // Submit a LIMIT order: match against the opposite side (best price first,
-    // FIFO within a level), then rest any unfilled remainder. Matching happens
-    // before resting, so the book is never left crossed. Returns the trades.
-    std::vector<Trade> submit_limit(Order incoming) {
-        std::vector<Trade> trades;
-
+    // Submit a LIMIT order, APPENDING any resulting trades to `out`. The caller
+    // owns and reuses the buffer, so this is the allocation-free hot-path API.
+    // Match against the opposite side (best price first, FIFO within a level),
+    // then rest any unfilled remainder. Matching happens before resting, so the
+    // book is never left crossed.
+    void submit_limit(Order incoming, std::vector<Trade>& out) {
         // When matching fully fills a resting order, drop it from the index so
         // a later cancel() of that id can't touch a removed node.
         auto on_resting_filled = [this](OrderId id) { index_.erase(id); };
 
         if (incoming.side == Side::Buy) {
-            match(incoming, asks_, trades, on_resting_filled);    // a buy lifts the asks
+            match(incoming, asks_, out, on_resting_filled);       // a buy lifts the asks
             if (incoming.quantity > 0) {
                 rest_and_index(incoming, bids_);
             }
         } else {
-            match(incoming, bids_, trades, on_resting_filled);    // a sell hits the bids
+            match(incoming, bids_, out, on_resting_filled);       // a sell hits the bids
             if (incoming.quantity > 0) {
                 rest_and_index(incoming, asks_);
             }
         }
-        return trades;
+    }
+
+    // Convenience overload: returns a fresh vector of trades. Allocates per call,
+    // so prefer the out-parameter version on the hot path.
+    std::vector<Trade> submit_limit(Order incoming) {
+        std::vector<Trade> out;
+        submit_limit(incoming, out);
+        return out;
     }
 
     // Cancel a resting order by id. Returns true if it was found and removed;

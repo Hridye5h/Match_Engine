@@ -61,13 +61,17 @@ int main() {
     const std::vector<Order> orders = make_orders(N);
 
     std::uint64_t total_trades = 0;
+    std::vector<Trade> buf;                 // reused across submits: no per-call allocation
+    buf.reserve(64);
 
     // --- Throughput: one clock pair around the whole batch -----------------
     {
         OrderBook book;
         const auto t0 = Clock::now();
         for (const Order& o : orders) {
-            total_trades += book.submit_limit(o).size();
+            buf.clear();
+            book.submit_limit(o, buf);
+            total_trades += buf.size();
         }
         const auto t1 = Clock::now();
         const double secs = std::chrono::duration<double>(t1 - t0).count();
@@ -83,12 +87,13 @@ int main() {
         std::vector<std::uint64_t> lat;
         lat.reserve(N);
         for (const Order& o : orders) {
+            buf.clear();
             const auto t0 = Clock::now();
-            const auto trades = book.submit_limit(o);
+            book.submit_limit(o, buf);
             const auto t1 = Clock::now();
             lat.push_back(static_cast<std::uint64_t>(
                 std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count()));
-            total_trades += trades.size();
+            total_trades += buf.size();
         }
         std::sort(lat.begin(), lat.end());
         std::printf("Latency ns : p50=%llu  p90=%llu  p99=%llu  p999=%llu  max=%llu\n",
