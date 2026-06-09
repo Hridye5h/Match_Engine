@@ -45,3 +45,6 @@ target_include_directories(matchengine INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/inc
 # --- Tests -------------------------------------------------------------------
 enable_testing()
 add_subdirectory(tests)
+
+# --- Benchmarks --------------------------------------------------------------
+add_subdirectory(bench)

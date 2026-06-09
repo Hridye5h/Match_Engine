@@ -1,0 +1,5 @@
+# Benchmark executable. Built with the project's default Release flags, so the
+# numbers reflect an optimized build (the engine is header-only, so it inlines
+# fully into this translation unit).
+add_executable(bench_engine bench_main.cpp)
+target_link_libraries(bench_engine PRIVATE matchengine me_project_options)

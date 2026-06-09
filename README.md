@@ -2,7 +2,7 @@
 
 A price-time-priority **limit-order-book matching engine** in modern C++ (C++20).
 
-> 🚧 **Status: work in progress.** Built incrementally — see the roadmap below.
+> 🚧 **Status:** Phases 0–2 complete — a fully tested engine (52 GoogleTests); Phase 3 (performance) in progress. See the roadmap below.
 
 ## What it does (target)
 
@@ -12,16 +12,16 @@ two-sided order book with **price-time priority** — best price first, and FIFO
 trades, and supports partial fills. The matching core is **single-threaded and
 deterministic**.
 
-## Design highlights (planned)
+## Design highlights
 
-- **O(1) cancel** via an `order_id → node` hash map into an intrusive FIFO list
-  at each price level.
-- **Arena / object-pool allocator** so the hot path does zero per-order heap
-  allocation; cache-friendly node layout.
-- **Benchmark harness** reporting throughput (orders/sec) and a latency
-  histogram (p50 / p99 / p999).
-- **Integer-tick prices** (never floating point) and **sequence-numbered events**
-  for exact determinism and replay.
+- ✅ **Price-time priority** — best price first, FIFO (time order) within a level.
+- ✅ **O(1) cancel** via an `order_id → location` hash map into a `std::list`
+  (stable iterators); an intrusive list is the Phase 3 upgrade.
+- ✅ **LIMIT / MARKET / IOC / FOK / MODIFY** order operations; BBO, depth, snapshot.
+- ✅ **Integer-tick prices** (never floating point); single-threaded & deterministic.
+- ✅ **Benchmark harness** — throughput + latency percentiles (p50 / p99 / p999).
+- 🔜 **Arena / object-pool allocator** — zero per-order heap allocation on the hot
+  path; cache-friendly layout (Phase 3).
 
 ## Build
 
@@ -36,7 +36,26 @@ automatically at configure time (no manual install).
 cmake -S . -B build -G Ninja
 cmake --build build
 ctest --test-dir build --output-on-failure
+
+# Run the benchmark (optimized Release build) for throughput + latency:
+.\build\bench\bench_engine.exe
 ```
+
+## Benchmarks
+
+Single thread, 1,000,000 limit orders within a 201-tick band (GCC 16.1 `-O3`,
+MinGW-w64 UCRT, Windows; reproducible via a fixed PRNG seed).
+
+| Build | Throughput | p50 | p99 | p999 |
+|-------|-----------:|----:|----:|-----:|
+| Baseline (`std::map` + `std::list`) | **4.53 M orders/s** | 200 ns | 800 ns | 2 µs |
+
+Methodology, kept honest: the order stream is generated up front (excluded from
+timing); throughput is the whole batch under one clock pair; latency is
+per-submit via `steady_clock`. Sub-µs values sit at `steady_clock`'s ~100 ns
+resolution floor, and the worst-case `max` (~16 ms) is a Windows scheduler
+quantum (OS jitter) — which is why we report **percentiles, not max**.
+Arena-allocator and ticked-array numbers will be added as those optimizations land.
 
 ## Layout
 
@@ -51,7 +70,7 @@ ctest --test-dir build --output-on-failure
 ## Roadmap
 
 - [x] **Phase 0** — toolchain, CMake + GoogleTest, CI skeleton.
-- [ ] **Phase 1** — core data model + single-side limit matching, partial fills.
-- [ ] **Phase 2** — two-sided book, O(1) cancel, market orders, modify, BBO/depth.
-- [ ] **Phase 3** — arena allocator, cache-friendly layout, benchmark harness + numbers.
+- [x] **Phase 1** — core data model + single-level matching, partial fills.
+- [x] **Phase 2** — two-sided book, O(1) cancel, market/modify/IOC/FOK, BBO/depth/snapshot.
+- [ ] **Phase 3** — *(in progress)* benchmark harness ✅ baseline `4.53 M orders/s`; arena allocator + ticked array next.
 - [ ] **Phase 4** — lock-free SPSC feed thread, binary/FIX-lite parser, tiny backtester.
