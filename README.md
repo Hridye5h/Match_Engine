@@ -2,7 +2,7 @@
 
 A price-time-priority **limit-order-book matching engine** in modern C++ (C++20).
 
-> 🚧 **Status:** Phases 0–4 complete — a fully tested engine (71 tests) at **~13 M orders/s, p99 ≈ 400 ns**, plus a lock-free feed pipeline, an order-protocol parser, and a tiny backtester. See the roadmap below.
+> ✅ **Status:** Phases 0–4 complete — a fully tested engine (71 tests) at **~13 M orders/s, p99 ≈ 400 ns**, plus a lock-free feed pipeline, an order-protocol parser, and a tiny backtester. See the roadmap below.
 
 ## What it does (target)
 
@@ -12,11 +12,48 @@ two-sided order book with **price-time priority** — best price first, and FIFO
 trades, and supports partial fills. The matching core is **single-threaded and
 deterministic**.
 
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph feed["Feed thread (producer)"]
+        SRC["order file / generator"] --> PARSE["protocol parser"]
+    end
+
+    PARSE -->|orders| RING["lock-free SPSC ring"]
+
+    subgraph match["Matching thread (single-threaded, deterministic)"]
+        ENGINE["OrderBook"]
+        IDX["order_id index<br/>O(1) cancel"]
+        BIDS["bids: ticked array<br/>+ best-bid index"]
+        ASKS["asks: ticked array<br/>+ best-ask index"]
+        LVL["PriceLevel<br/>intrusive FIFO list"]
+        POOL["OrderPool<br/>object pool"]
+
+        ENGINE --- IDX
+        ENGINE --> BIDS
+        ENGINE --> ASKS
+        BIDS --> LVL
+        ASKS --> LVL
+        LVL --> POOL
+    end
+
+    RING -->|orders| ENGINE
+    ENGINE -->|trades| TRADES["trades"]
+    ENGINE -->|BBO / depth| QUERIES["queries"]
+    STRAT["backtester + strategy"] -. observes .-> ENGINE
+```
+
+The matching core is **single-threaded and deterministic** — the feed thread only
+produces; the SPSC ring hands orders to the one matching thread. See
+[`docs/architecture.md`](docs/architecture.md) for a component legend and
+[`docs/design-decisions.md`](docs/design-decisions.md) for the reasoning.
+
 ## Design highlights
 
 - ✅ **Price-time priority** — best price first, FIFO (time order) within a level.
-- ✅ **O(1) cancel** via an `order_id → location` hash map into a `std::list`
-  (stable iterators); an intrusive list is the Phase 3 upgrade.
+- ✅ **O(1) cancel** via an `order_id → node` index into an **intrusive FIFO list**
+  at each price level (nodes drawn from an object pool).
 - ✅ **LIMIT / MARKET / IOC / FOK / MODIFY** order operations; BBO, depth, snapshot.
 - ✅ **Integer-tick prices** (never floating point); single-threaded & deterministic.
 - ✅ **Benchmark harness** — throughput + latency percentiles (p50 / p99 / p999).
