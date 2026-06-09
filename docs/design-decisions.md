@@ -80,8 +80,38 @@ Every entry is a "why did you do it that way?" you should be able to defend.
 - **Unique order ids** are assumed (caller's responsibility), as on real venues.
 - **`Trade.sequence` is currently 0** — a global event-sequence counter is the
   natural next step (stamps a total order on all executions).
-- **`submit_*` returns `std::vector<Trade>`** — clean but allocates per call;
-  Phase 3 swaps to a caller-provided buffer / callback to remove that allocation.
-- **`std::map` levels** — O(log L); Phase 3 evaluates a ticked array for O(1).
+- **Convenience `submit_*` returns `std::vector<Trade>`** — fine for callers, but
+  the hot path uses the `submit_limit(order, out&)` overload to avoid the per-call
+  allocation (done in Phase 3 — see §8).
+- **Levels: started as `std::map` (O(log L)), now a ticked array (O(1))** — see §8.
+  The map remains the right choice for an unbounded / sparse price space.
 - **Self-trade prevention, fees, multiple symbols** — out of scope; each is an
   additive layer on this core.
+
+## 8. Performance (Phase 3) — measure first, then optimize
+
+Started from a correct `std::map` + `std::list` engine and optimized against a
+baseline. Single thread, 1M limit orders in a bounded tick band, GCC 16.1 `-O3`.
+Each row is an independent, reproducible before/after:
+
+| Stage | Throughput | p99 | p999 |
+|---|---:|---:|---:|
+| Baseline (`std::map` + `std::list`)   | 4.53 M/s      | 800 ns | 2.0 µs |
+| + arena pool & intrusive list         | 5.57 M/s      | 700 ns | 1.9 µs |
+| + trade-buffer reuse (out-param)      | 9.53 M/s      | 400 ns | 0.9 µs |
+| + ticked-array book (O(1) levels)     | **12.99 M/s** | 400 ns | 1.0 µs |
+
+Why each helped:
+- **Arena pool + intrusive list** — one `malloc`/`free` per resting order
+  vanishes; the hot path is allocation-free and recycled nodes stay cache-warm.
+  (The O(1) cancel handle becomes an `OrderNode*` instead of a list iterator.)
+- **Trade-buffer reuse** — the biggest single win. Returning `vector<Trade>` per
+  call meant ~1M allocations; an out-parameter buffer reuses one block.
+- **Ticked array** — O(log L)→O(1) level access, but with L≈201 the real win is
+  cache locality: walking a contiguous array beats pointer-chasing a red-black
+  tree. Caveat: it relies on a *bounded* band; a sparse/unbounded price space
+  favours the map.
+
+Measurement honesty: throughput is timed as one batch; per-op latency uses
+`steady_clock` (~100 ns resolution floor → p50 is resolution-limited); the
+multi-ms `max` is a Windows scheduler quantum, so we quote percentiles, not max.
