@@ -50,6 +50,15 @@ TEST(Protocol, RejectsMalformed) {
     EXPECT_FALSE(parse_command("FOO,1,B,100,5").has_value());      // unknown verb
 }
 
+TEST(Protocol, ToleratesUtf8BomOnFirstLine) {
+    // Windows editors (and PowerShell pipes) often prepend a UTF-8 BOM; the
+    // stream's first command must still parse.
+    auto c = parse_command("\xEF\xBB\xBF" "LIMIT,1,B,100,5");
+    ASSERT_TRUE(c.has_value());
+    EXPECT_EQ(c->type, CommandType::Limit);
+    EXPECT_EQ(c->price, 100);
+}
+
 TEST(Protocol, ToleratesSurroundingWhitespace) {
     auto c = parse_command("  LIMIT , 1 , B , 100 , 5  ");
     ASSERT_TRUE(c.has_value());

@@ -8,6 +8,11 @@ namespace matchengine {
 namespace {
 
 std::string_view trim(std::string_view s) {
+    // Tolerate a UTF-8 BOM: Windows editors (and PowerShell pipes) often prepend
+    // one, which would otherwise make the stream's first command "malformed".
+    if (s.size() >= 3 && s[0] == '\xEF' && s[1] == '\xBB' && s[2] == '\xBF') {
+        s.remove_prefix(3);
+    }
     auto ws = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
     while (!s.empty() && ws(s.front())) s.remove_prefix(1);
     while (!s.empty() && ws(s.back()))  s.remove_suffix(1);
