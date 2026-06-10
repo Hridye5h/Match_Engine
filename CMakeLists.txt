@@ -54,3 +54,6 @@ add_subdirectory(tests)
 
 # --- Benchmarks --------------------------------------------------------------
 add_subdirectory(bench)
+
+# --- Tools (runnable CLI prototype) -------------------------------------------
+add_subdirectory(tools)

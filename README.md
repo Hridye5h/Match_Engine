@@ -1,5 +1,8 @@
 # Match Engine
 
+[![CI](https://github.com/Hridye5h/Match_Engine/actions/workflows/ci.yml/badge.svg)](https://github.com/Hridye5h/Match_Engine/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/github/license/Hridye5h/Match_Engine)](LICENSE)
+
 A price-time-priority **limit-order-book matching engine** in modern C++ (C++20).
 
 > ✅ **Status:** Phases 0–4 complete — a fully tested engine (71 tests) at **~13 M orders/s, p99 ≈ 400 ns**, plus a lock-free feed pipeline, an order-protocol parser, and a tiny backtester. See the roadmap below.
@@ -82,6 +85,37 @@ ctest --test-dir build --output-on-failure
 .\build\bench\bench_engine.exe
 ```
 
+## Try it (working prototype)
+
+Download prebuilt **Linux + Windows binaries from
+[Releases](https://github.com/Hridye5h/Match_Engine/releases)** — no toolchain
+needed — or build as above. Then:
+
+```powershell
+# Replay the sample order script: prints every trade and the final book
+.\build\tools\match_cli.exe examples\sample_orders.txt
+
+# Or drive the book interactively (HELP for syntax, BOOK to print depth)
+.\build\tools\match_cli.exe
+```
+
+Replaying [`examples/sample_orders.txt`](examples/sample_orders.txt):
+
+```
+  TRADE  5 @ 101   (buy #5 / sell #2)     <- sweeps best ask first
+  TRADE  5 @ 102   (buy #5 / sell #1)     <- then the next level
+  TRADE  3 @ 99    (buy #3 / sell #6)     <- market sell hits best bid
+  cancelled #4
+  rests  5 @ 100  (order #3, back of the queue)   <- modify forfeits priority
+
+applied 8 commands, 3 trades
+
+final   ------ book (top 5) ------
+             BID  |  ASK
+         5 @ 100  |  102 @ 3
+  BBO: 100 / 102   (spread 2)
+```
+
 ## Benchmarks
 
 Single thread, 1,000,000 limit orders within a 201-tick band (GCC 16.1 `-O3`,
@@ -116,6 +150,7 @@ the matching core stays single-threaded and deterministic.
 | `src/`                 | Engine implementation                           |
 | `tests/`               | GoogleTest unit tests                           |
 | `bench/`               | Benchmark, feed-pipeline, and backtester demos  |
+| `tools/`               | `match_cli` — runnable replay/interactive demo  |
 | `examples/`            | Sample order script for replay                  |
 | `docs/`                | Architecture diagram, design-decisions notes    |
 
