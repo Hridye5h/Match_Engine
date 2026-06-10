@@ -1,0 +1,95 @@
+name: Release
+
+# Deploy: pushing a version tag (v1.0.0, v1.1.0, ...) builds the runnable
+# prototype on Linux + Windows, runs the full test suite on both, and publishes
+# the binaries as downloadable assets on a GitHub Release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: linux-x86_64
+          - os: windows-latest
+            label: windows-x86_64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ninja (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Install Ninja (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ninja -y
+
+      - name: Set up MSVC environment (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure (Linux)
+        if: runner.os == 'Linux'
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      # Static MSVC runtime (/MT) so the shipped .exe runs without the VC++
+      # redistributable installed.
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          PKG=match-engine-${GITHUB_REF_NAME}-linux-x86_64
+          mkdir -p dist/$PKG
+          cp build/tools/match_cli build/bench/bench_engine build/bench/feed_pipeline build/bench/backtest_demo dist/$PKG/
+          cp README.md LICENSE examples/sample_orders.txt dist/$PKG/
+          tar -C dist -czf $PKG.tar.gz $PKG
+          echo "ARCHIVE=$PKG.tar.gz" >> $GITHUB_ENV
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $pkg = "match-engine-$env:GITHUB_REF_NAME-windows-x86_64"
+          New-Item -ItemType Directory -Force "dist/$pkg" | Out-Null
+          Copy-Item build/tools/match_cli.exe, build/bench/bench_engine.exe, build/bench/feed_pipeline.exe, build/bench/backtest_demo.exe "dist/$pkg/"
+          Copy-Item README.md, LICENSE, examples/sample_orders.txt "dist/$pkg/"
+          Compress-Archive -Path "dist/$pkg" -DestinationPath "$pkg.zip"
+          "ARCHIVE=$pkg.zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.label }}
+          path: ${{ env.ARCHIVE }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true
